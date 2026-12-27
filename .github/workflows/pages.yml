@@ -1,0 +1,57 @@
+name: Publish agriculture dashboard
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '30 */2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: ${{ vars.PAGES_PUBLISH_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Collect and export news
+        working-directory: backend
+        run: |
+          python -m pip install -r requirements.txt
+          python -m alembic upgrade head
+          python -m app.export_snapshot --collect
+      - name: Build dashboard
+        working-directory: frontend
+        env:
+          VITE_STATIC_SNAPSHOT: 'true'
+          FARM_PAGES_BASE: '/smart-farming-assistant/'
+        run: |
+          npm ci
+          npm run build
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: frontend/dist
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy dashboard
+        id: deployment
+        uses: actions/deploy-pages@v4
